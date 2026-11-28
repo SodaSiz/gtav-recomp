@@ -131,3 +131,189 @@ compiled there. What it changes for them, on top of the list below:
   Mac uploads `ios-shell-v0.5.0.tar` there (`docs/HANDOFF_MAC_2026-11-23.md`); then Linux can
   finish `gtav-recomp-linux-x64.tar.gz` (compat build at the release commit, package with the
   iOS shell, unattended install, scan).
+
+## `v0.5.0-macos` (Mac, 2026-11-27)
+
+The owner asked on 11-27 to ship the Mac package on its own (with the iPhone shell and the
+Android app in it), as `v0.5.0-macos` like `v0.5.0-android`: `Latest` stays on v0.3.0 and `main`
+does not move until Windows and Linux are ready. Text: `docs/RELEASE_NOTES_v0.5.0-macos.md`.
+
+- **Built from `max-perf` at 5c433f3** (the iPhone speed work of 11-27 included; the tag adds
+  documentation only) with `~/gtav05/rebuild_pkg5.sh` on the Mac: SDKs (mac-rel, ios-rel) as of
+  the patch, the release trees of `tools/release/build_release_macos.sh`, the iPhone shell
+  configured with `-DGTAV_D3D_PROBES=OFF` (its `interface/gtav_hooks.h` is 59 lines; the game
+  library `--iphone` builds must match it), MoltenVK iOS taken from the 11-26 shell (the WD drive
+  that held the xcframework failed).
+- **`ios-shell-v0.5.0.tar` on the draft is the one for every package** (SHA-256 in the draft's
+  text). Windows and Linux: download it and package with it; the iPhone builds of all three
+  must use the identical `ios/` folder. It replaces nothing published.
+- Checked: game started from the unzipped package, open world from a save, 45-57 fps hidden;
+  taint scan PASS (0 failing; the same short boilerplate runs as the 11-26 package);
+  `GTAV --iphone` from the package: 811 of 811 generated files match, 3,617 shaders, 0 failed,
+  ipa built. The unattended disc install was not run again (the disc images were on the failed
+  drive); the installer's Mac path has not changed since the 11-26 package, whose disc install
+  passed.
+- The taint scan needs about 3.5 GB of memory with its 64 MB chunks; on an 8 GB Mac under load
+  it was run with `CHUNK = 16 << 20` in a copy of `taint_scan.py` (chunks overlap by one window,
+  so the result does not depend on the chunk size).
+
+### `v0.5.0-macos` files replaced (2026-11-27 evening)
+
+The owner chose to replace the published files instead of a 0.5.1 (5 downloads by then): the
+zip and the source archive were rebuilt from **`max-perf` at 483ffbe** (8771bee: waits on several
+handles wake through `os_sync_wait_on_address` on Apple; 483ffbe: Mac defaults
+`gtav_fence_block_after_us=200`, `gtav_guest_irq_lock=0`), and the tag moved to the commit that
+adds this entry. The first zip was SHA-256 `04e2be3e…cb9a3` (tag then at c7c64ac).
+
+- Same 1,392 files as the first zip; changed: `gtav_fast`, `librexruntime.dylib`, the iPhone
+  shell's `gtav` and `librexruntime.dylib`, the iPhone `Info.plist` (build time), signatures.
+  `android/GTAV.apk` unchanged.
+- **New `ios-shell-v0.5.0.tar`** (draft, replaces the first one): Windows and Linux package with
+  this one.
+- Checked: game from the unzipped package, open world from a save, 52-55 fps hidden; taint scan
+  PASS (same findings as the first zip); `GTAV --iphone` from the package: 811 of 811, 3,617
+  shaders, 0 failed. That ipa's `gtav_game.dylib` and shaders are byte-identical to the first
+  zip's; its runtime, GPU plugin and MoltenVK are identical (signatures and symbols removed) to
+  `GTAV_mw_1127.ipa`, the test build run on the 13 mini, and its `gtav` differs from that one only
+  by the version string (`v0.5.0-macos-2-g483ffbe` against `-dirty`).
+
+## Linux package (2026-11-27 evening, on the draft)
+
+`gtav-recomp-linux-x64.tar.gz`, built on the 4050 from **`max-perf` at 16c88af** (483ffbe's code:
+the multi-wait refactor and the Apple wake-up of 8771bee; plus the packager without
+`libTracyClient.so`, issue #18). 212,766,448 bytes, SHA-256
+`1a404cee0db7f3886cea4f25e7cd4c29c7c6cf0bbcd1230eac97b105814765fb`; 811 files, 623 MB unpacked.
+
+- Compat container build (`tools/release/compat/build.sh`). The first try failed to link `rexglue`:
+  the SDK's static libraries in `out/linux-amd64/Release` (SDL3, glslang) had been built natively
+  on 11-17 against glibc 2.39 (`__isoc23_strtol` and friends) and the container's ninja took them
+  as current. Moved aside (`~/gtav-logs/native_a_1127`) and rebuilt in the container. Floors after:
+  GLIBC 2.35 / GLIBCXX 3.4.32 for every shipped binary (XenosRecomp unchanged since 11-11).
+- Packaged with `--compat --llvm build/llvm-19.1.5-rel` (official LLVM 19.1.5), `--ios
+  dist/v0.5.0/ios` (the draft's `ios-shell-v0.5.0.tar`, `5c8eb910…`; the package's `ios/` is
+  identical to it) and `--android dist/v0.5.0/android` (`GTAV.apk` 0856e2fc…, unchanged).
+  `--licenses` needs a folder with `LLVM.txt`, `DirectXShaderCompiler.txt` and
+  `third_party/GPL-3.0.txt` (`dist/v0.5.0/licenses`, made from the android LICENSES + the repo's
+  LICENSE).
+- Unattended install from the unpacked tarball (Toshiba, `gtav-install-0500`, disc images and TU27
+  from `gtav-rex/game`, `GTAV_JOBS=4` on a busy machine): copy and check, codegen, "Generated code
+  matches the reference build (811 files)", 407 files compiled, `gtav_game.so` linked, exit 0
+  (42 minutes, 18:21-19:03).
+- Boot from that install through the launcher, hidden and muted, A pressed for the first 4
+  minutes (no save on a fresh install): the new game's prologue reached, picture checked on
+  screenshots, 60-100 fps in the prologue on the RTX 4050 laptop while other work ran
+  on it. Log: only the known stub and long-wait lines.
+- Taint scan (`scan_release.sh`) of the tarball unpacked again, against the TU27 image,
+  `default.xexp`, `update.rpf`, the generated code of this manifest (811/811 against
+  `expected.txt`, copied from the Mac to `~/gtav-e2e-linux-cg/generated/default`), the repo's
+  shader and census outputs, and the test install's `data/spirv` and `data/shader_cache`: **PASS,
+  0 failing**. Short runs only: `rexglue` 112 B (codegen templates), `librexruntime.so` 72 B (a
+  table of 16-bit counting numbers in `.lrodata`), `gtav_fast` 32 B (SPIR-V preamble),
+  `clang++` 24 B, `gprlr_inline.h` 16 B. The APK inside is the one scanned unpacked on 11-23.
+- Uploaded to the draft `v0.5.0` from the 4050, downloaded again on the Mac: byte-identical.
+- **Repackaged the same evening with the player README of a17e4f4** (its Android section still
+  described the PC-built pack; all three READMEs fixed). Same binaries, only `README.txt` differs
+  (`diff -rq` against the first folder). New tarball 212,766,975 bytes, SHA-256
+  `ee5c82779917a92f069dadfbdc888f7466170f978b3c853f19ec4218c77d9ed4`; scanned again unpacked:
+  PASS, same findings. Replaced on the draft (`--clobber`), downloaded again: byte-identical. The
+  first tarball (`1a404cee…`) is kept on the 4050 as `dist/v0.5.0/gtav-recomp-linux-x64.16c88af*`.
+  The published Mac zip still has the old Android text in its README (its release notes are right).
+
+Left for 0.5.0: the Windows package (the 4050 rebooted into Windows: patch at 16c88af, SDK with
+`rexgluerd`, `gtav_fast.exe`, launcher, `make_release.py` with the draft's `ios-shell` and
+`android` tars, unattended install, `scan_release.cmd`), then the source archive and the final
+notes (`RELEASE_NOTES_v0.5.0.md`).
+
+## One release: `v0.5.0` (owner, 2026-11-27 night; Linux session on the 4050)
+
+The owner asked on 11-27 (after the Mac shipped `v0.5.0-macos` and the iPhone shell) to get Linux
+onto 0.5 with the iPhone shell and to squash the 0.5 releases into one. The Linux tarball was
+already on the draft (section above). Added here:
+
+- **Tarball checked again:** the draft's `gtav-recomp-linux-x64.tar.gz` (GitHub digest
+  `ee5c8277…`) is the local file; unpacked it equals `dist/v0.5.0/gtav-recomp-linux-x64`
+  (811 files), its `ios/` equals the draft's `ios-shell-v0.5.0.tar` (`5c8eb910…`) and its
+  `android/GTAV.apk` is `0856e2fc…`. The test install on the Toshiba differs from it only in
+  `README.txt` (and what the install made).
+- **Build for iPhone from the Linux package with the new shell** (`GTAV_JOBS=4 ./gtav_launcher
+  --iphone` in the test install, 23:14-23:38, 24 minutes on a loaded machine): codegen, "Generated
+  code matches the reference build (811 files)", 406 files compiled in 525 s, `gtav_game.dylib`
+  linked (84 MB, arm64 Mach-O), 3,617 shaders translated, 0 failed, `iphone/GTAV.ipa` 162 MB
+  (3,678 files). The app's `gtav`, `librexruntime.dylib`, `librexgpu-xenos.dylib`,
+  `libMoltenVK.dylib` and `Info.plist` are the shell's files byte for byte. Of the game library's
+  366 imports (llvm-nm), 362 are exported by those three shell binaries; the other four are
+  libSystem's (`bzero`, `memcpy`, `log2f`, `dyld_stub_binder`). Not run on a phone here: the Mac
+  ran its own build of the same shell.
+- **Open world from an old save** (the "copy your old `data/user`" update path): the dev
+  install's save folder copied into the test install's `data/user`, the game started through the
+  launcher, hidden and muted. Save loaded, open world at Vespucci Beach, picture checked on
+  screenshots, 8.5 minutes, log: only the known `gamecache:\data\gta5_cache_x.dat` line.
+  Frame rate: 500+ fps in the loading screens, then stretches of about 90 fps (86 of 145 reports,
+  about 2,100 draws a frame) and stretches of about 25 fps. The slow stretches are the machine:
+  load average 24-37 from other sessions with the game at nice 10 (`memgate`); the dev build of
+  51d0fea run the same way right after gave a median of 25 fps with the same signs (20-30
+  thousand fence-copied draws and 1-2 s of guest waiting per 300 frames). No clean frame-rate
+  number for Linux from this night.
+- **Android issues filed against the published APK**, listed as known issues in the notes and
+  not fixed: #48 (Galaxy S22, Android 14: the on-phone link stops with "Pointer tag was
+  truncated") and #59 (Mali-G615: no `vertexPipelineStoresAndAtomics`, the renderer refuses the
+  device).
+
+### What `v0.5.0` holds
+
+Tag `v0.5.0` on `max-perf` (documentation only after a17e4f4). Assets:
+
+- `gtav-recomp-linux-x64.tar.gz` (`ee5c8277…`, built at 16c88af, README of a17e4f4)
+- `gtav-recomp-macos-arm64.zip` (`1af843a4…`, built at 483ffbe; the file of `v0.5.0-macos`)
+- `GTAV.apk` (`0856e2fc…`, built at 51d0fea; the file of `v0.5.0-android`)
+- `gtav-recomp-src-v0.5.0.tar.xz`: source at the tag. Since the Mac's tag (6eb66e7 = 483ffbe's
+  code) only the Linux packager, the player READMEs and documentation changed, so it is the
+  source of the Linux tarball and the Mac zip.
+- `gtav-recomp-src-v0.5.0-android.tar.xz` (`f0b17693…`, unchanged): the source of the APK, whose
+  code is older (51d0fea).
+
+The exchange files `android-v0.5.0.tar` and `ios-shell-v0.5.0.tar` are not in the published
+release. Copies for the Windows build: `gtav-0.5.0-windows-inputs/` on the Toshiba drive (exFAT,
+readable from Windows; SHA-256 `736d3ff3…` and `5c8eb910…`), and the same two folders are
+`android/` and `ios/` inside the Linux tarball.
+
+The separate releases `v0.5.0-android` and `v0.5.0-macos` are removed (their git tags stay: the
+build sheet and the source archives name them). Text: `docs/RELEASE_NOTES_v0.5.0.md`; the two
+older notes files are kept with a line on top. `Latest` stays on v0.3.0 and `main` does not move
+while there is no Windows package of 0.5.0 (the owner can move both).
+
+**Windows, still to do** (the 4050 in Windows, on the owner's go): patch at 16c88af or later, SDK
+with `rexgluerd`, `gtav_fast.exe`, launcher, `make_release.py` with the `ios` and `android`
+folders above, unattended install, `scan_release.cmd`; then upload
+`gtav-recomp-windows-x64.zip` to the published `v0.5.0`, add it to the notes (table, checks,
+checksum, the Windows lines of the earlier draft of the notes at 7c881e2), and move `Latest`.
+
+### Published (2026-11-28 00:04 local)
+
+https://github.com/andrewnakas/gtav-recomp/releases/tag/v0.5.0, title "v0.5.0: Linux, Mac, iPhone
+and Android", tag `v0.5.0` at 24a19cc, not marked `Latest` (v0.3.0 keeps it), `main` not moved.
+The draft that served as the exchange point became this release. Assets as GitHub reports them
+(size, SHA-256), each download link answering:
+
+```
+212766975  ee5c82779917a92f069dadfbdc888f7466170f978b3c853f19ec4218c77d9ed4  gtav-recomp-linux-x64.tar.gz
+195470178  1af843a4f5ac5cab9d50181ba98414534d9b9c5548bfb63fd8e26468476f2cd6  gtav-recomp-macos-arm64.zip
+180475225  0856e2fc8cfebc610b1af0ed52d3f3f9fe7ce3180ee8184de58cb6b7adfbe615  GTAV.apk
+134023140  5148dfbfbfdef2740dd7723980e056309f332d74dac5ab20b6f60c96fe1d15e0  gtav-recomp-src-v0.5.0.tar.xz
+133980288  f0b17693a2d4e19db1f0dad0f5e18281e8c4ad0fd9aa95cfe44aaedf9ce1cc9e  gtav-recomp-src-v0.5.0-android.tar.xz
+```
+
+- `gtav-recomp-src-v0.5.0.tar.xz` (`make_source_archive.sh` at the tag, SDK f5337cd,
+  XenosRecomp 990d03b, plume 0ce184b): the same file list as the Android archive plus one notes
+  file. Compared file by file with the Mac release's `gtav-recomp-src-v0.5.0-macos.tar.xz`
+  (`fdaa8ed8…`, downloaded before that release was removed): the same 22,831 files (the Mac's
+  archive also holds one `._` metadata entry per file), 9 of them different: `SOURCE.txt`, four
+  documentation files, the three player READMEs and `make_release_linux.py`. So it is the source
+  of the Mac zip too.
+- Removed after `v0.5.0` was checked: the releases `v0.5.0-android` (APK 1,511 downloads, source
+  377) and `v0.5.0-macos` (zip 32, source 12). Their tags stay, so the old page links show a bare
+  tag page; the old direct download links (`…/download/v0.5.0-android/GTAV.apk`) no longer work.
+  Their published texts are `docs/RELEASE_NOTES_v0.5.0-android.md` and `-macos.md`.
+- The test install on the Toshiba (`gtav-install-0500`) now also holds `iphone/` (the ipa built
+  here) and the dev save in `data/user/B13EBABEBABEBABE`.
+
