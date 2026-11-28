@@ -135,20 +135,37 @@ jobs:
           cp -a "$RUNNER_TEMP/deps/XenosRecomp" \
             "$GITHUB_WORKSPACE/thirdparty/XenosRecomp"
 
-      - name: Fetch and prepare Plume
-        run: |
-          git clone --recurse-submodules \
-            https://github.com/renderbag/plume.git \
-            "$RUNNER_TEMP/deps/plume"
 
-          cd "$RUNNER_TEMP/deps/plume"
-          git checkout 0ce184b
+      - name: Fetch and prepare ReXGlue SDK
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/deps"
+
+          # Clone sans récupérer les sous-modules
+          git clone \
+            --no-recurse-submodules \
+            https://github.com/rexglue/rexglue-sdk.git \
+            "$RUNNER_TEMP/deps/rexglue-sdk"
+
+          cd "$RUNNER_TEMP/deps/rexglue-sdk"
+
+          # Sélectionner la révision exacte avant les sous-modules
+          git checkout --detach f5337cd
+
+          # Initialiser uniquement les sous-modules attendus par cette révision
+          git submodule sync --recursive
           git submodule update --init --recursive
 
-          git apply "$GITHUB_WORKSPACE/plume-gtav.patch"
+          # Appliquer le patch Linux
+          git apply "$GITHUB_WORKSPACE/rexglue-sdk-gtav-linux.patch"
 
-          cp -a "$RUNNER_TEMP/deps/plume" \
-            "$GITHUB_WORKSPACE/thirdparty/plume"
+          # Préparer les fichiers nécessaires au packaging
+          mkdir -p "$GITHUB_WORKSPACE/rexglue-sdk"
+
+          cp LICENSE "$GITHUB_WORKSPACE/rexglue-sdk/LICENSE"
+          cp -a thirdparty "$GITHUB_WORKSPACE/rexglue-sdk/"
+
+
 
       - name: Build XenosRecomp
         run: |
