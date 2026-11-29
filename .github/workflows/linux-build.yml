@@ -110,27 +110,6 @@ jobs:
 
           cmake --install out/build/linux-amd64
 
-
-      - name: Build and install ReXGlue
-        shell: bash
-        run: |
-          cd "$RUNNER_TEMP/deps/rexglue-sdk"
-
-          echo "Compiler:"
-          "$RUNNER_TEMP/llvm/bin/clang++" --version
-
-          cmake --preset linux-amd64 \
-            -DCMAKE_C_COMPILER="$RUNNER_TEMP/llvm/bin/clang" \
-            -DCMAKE_CXX_COMPILER="$RUNNER_TEMP/llvm/bin/clang++" \
-            -DREXGLUE_GCC_INSTALL_DIR=/usr/lib/gcc/x86_64-linux-gnu/13 \
-            -DREXGLUE_ENABLE_TRACY=OFF \
-            -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/rexglue-sdk/out/install/linux-amd64"
-
-          cmake --build out/build/linux-amd64 --parallel 2
-
-          cmake --install out/build/linux-amd64
-          
-
       - name: Fetch and prepare XenosRecomp
         shell: bash
         run: |
