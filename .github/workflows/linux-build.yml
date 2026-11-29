@@ -83,9 +83,12 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/deps"
 
-          git clone --recurse-submodules \
+          rm -rf "$RUNNER_TEMP/deps/rexglue-sdk"
+
+          git clone \
+            --no-recurse-submodules \
             https://github.com/rexglue/rexglue-sdk.git \
-            "$RUNNER_TEMP/deps/rexglue-sdk"
+            "$RUNNER_TEMP/deps/rexglue-sdk" 
 
           cd "$RUNNER_TEMP/deps/rexglue-sdk"
           git checkout f5337cd
