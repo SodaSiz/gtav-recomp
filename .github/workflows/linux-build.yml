@@ -168,6 +168,38 @@ jobs:
           cp -a "$XENOS_DIR" \
             "$GITHUB_WORKSPACE/thirdparty/XenosRecomp"
 
+      - name: Fetch and prepare Plume
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PLUME_DIR="$RUNNER_TEMP/deps/plume"
+
+          mkdir -p "$RUNNER_TEMP/deps"
+          rm -rf "$PLUME_DIR"
+
+          git clone --no-recurse-submodules \
+            https://github.com/renderbag/plume.git \
+            "$PLUME_DIR"
+
+          cd "$PLUME_DIR"
+          git checkout --detach 0ce184b
+
+          git submodule sync --recursive
+          git submodule update --init --recursive
+
+          git apply "$GITHUB_WORKSPACE/plume-gtav.patch"
+
+          mkdir -p "$GITHUB_WORKSPACE/thirdparty"
+          rm -rf "$GITHUB_WORKSPACE/thirdparty/plume"
+
+          cp -a "$PLUME_DIR" \
+            "$GITHUB_WORKSPACE/thirdparty/plume"
+
+          test -f "$GITHUB_WORKSPACE/thirdparty/plume/CMakeLists.txt"
+
+          echo "Plume correctement installé."
+
       - name: Build XenosRecomp
         run: |
           cmake -S thirdparty/XenosRecomp \
@@ -182,14 +214,33 @@ jobs:
             --parallel 2
 
       - name: Build GTA V runtime
+        shell: bash
         run: |
+          set -euo pipefail
+
+          echo "=== Vérification des dépendances ==="
+
+          test -f thirdparty/plume/CMakeLists.txt
+          test -f thirdparty/XenosRecomp/CMakeLists.txt
+
+          test -d rexglue-sdk/out/install/linux-amd64
+
+          echo "Plume : OK"
+          echo "XenosRecomp : OK"
+          echo "ReXGlue : OK"
+
+          echo "=== Configuration GTA V ==="
+
           cmake -S gtav -B build-dll -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_LINKER="$(command -v ld.lld)" \
+            -DCMAKE_C_COMPILER="$RUNNER_TEMP/llvm/bin/clang" \
+            -DCMAKE_CXX_COMPILER="$RUNNER_TEMP/llvm/bin/clang++" \
+            -DCMAKE_LINKER="$RUNNER_TEMP/llvm/bin/ld.lld" \
             -DGTAV_GAME_DLL=ON \
             -Drexglue_DIR="$GITHUB_WORKSPACE/rexglue-sdk/out/install/linux-amd64/lib/cmake/rexglue" \
             -DSDL3_DIR="$GITHUB_WORKSPACE/rexglue-sdk/out/install/linux-amd64/lib/cmake/SDL3"
+
+          echo "=== Compilation GTA V ==="
 
           cmake --build build-dll --parallel 2
 
