@@ -87,6 +87,36 @@ jobs:
 
           echo "$RUNNER_TEMP/llvm/bin" >> "$GITHUB_PATH"
 
+      - name: Fetch and prepare ReXGlue SDK
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/deps"
+
+
+          # Clone sans récupérer les sous-modules
+          git clone \
+            --no-recurse-submodules \
+            https://github.com/rexglue/rexglue-sdk.git \
+            "$RUNNER_TEMP/deps/rexglue-sdk"
+
+          cd "$RUNNER_TEMP/deps/rexglue-sdk"
+
+          # Sélectionner la révision exacte avant les sous-modules
+          git checkout --detach f5337cd
+
+          # Initialiser uniquement les sous-modules attendus par cette révision
+          git submodule sync --recursive
+          git submodule update --init --recursive
+
+          # Appliquer le patch Linux
+          git apply "$GITHUB_WORKSPACE/rexglue-sdk-gtav-linux.patch"
+
+          # Préparer les fichiers nécessaires au packaging
+          mkdir -p "$GITHUB_WORKSPACE/rexglue-sdk"
+
+          cp LICENSE "$GITHUB_WORKSPACE/rexglue-sdk/LICENSE"
+          cp -a thirdparty "$GITHUB_WORKSPACE/rexglue-sdk/"
+
       - name: Build and install ReXGlue
         shell: bash
         run: |
@@ -137,6 +167,7 @@ jobs:
 
           cp -a "$XENOS_DIR" \
             "$GITHUB_WORKSPACE/thirdparty/XenosRecomp"
+
       - name: Build XenosRecomp
         run: |
           cmake -S thirdparty/XenosRecomp \
