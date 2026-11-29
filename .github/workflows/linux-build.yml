@@ -81,10 +81,10 @@ jobs:
 
       - name: Fetch and prepare ReXGlue SDK
         run: |
-          mkdir -p "$RUNNER_TEMP/deps"
-
           rm -rf "$RUNNER_TEMP/deps/rexglue-sdk"
 
+          mkdir -p "$RUNNER_TEMP/deps/"
+          
           git clone \
             --no-recurse-submodules \
             https://github.com/rexglue/rexglue-sdk.git \
