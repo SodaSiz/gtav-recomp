@@ -486,6 +486,14 @@ struct Child {
       for (char** e = environ; *e; ++e)
         if (std::strncmp(*e, "LD_LIBRARY_PATH=", 16) != 0) env_s.push_back(*e);
       env_s.push_back("LD_LIBRARY_PATH=" + fs::path(narrow[0]).parent_path().string());
+      // A started program gets Android's heap pointer tagging again (the manifest's
+      // allowNativeHeapPointerTagging="false" covers only the app's own process), and lld
+      // sometimes drops the tag: "Pointer tag ... was truncated" when linking the game (#48).
+      // libgtav_notag.so turns tagging off in its constructor, before the tool allocates.
+      if (const fs::path notag = fs::path(narrow[0]).parent_path() / "libgtav_notag.so"; fs::exists(notag)) {
+        std::erase_if(env_s, [](const std::string& e) { return e.rfind("LD_PRELOAD=", 0) == 0; });
+        env_s.push_back("LD_PRELOAD=" + notag.string());
+      }
       std::vector<char*> envp;
       for (std::string& e : env_s) envp.push_back(e.data());
       envp.push_back(nullptr);
