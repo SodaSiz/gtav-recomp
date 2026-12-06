@@ -1,0 +1,291 @@
+name: Build GTA V Recomp - Linux
+
+on:
+  push:
+    branches:
+      - max-perf
+  workflow_dispatch:
+    inputs:
+      enable_tracy:
+        description: "Activer le profiler Tracy"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux:
+    env:
+      ENABLE_TRACY: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_tracy && 'ON' || 'OFF' }}
+    name: Build Linux x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            libx11-xcb-dev \
+            cmake \
+            ninja-build \
+            libxss-dev \
+            git \
+            python3 \
+            python3-pip \
+            curl \
+            xz-utils \
+            pkg-config \
+            libvulkan-dev \
+            vulkan-tools \
+            libx11-dev \
+            libxrandr-dev \
+            libxinerama-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            wayland-protocols \
+            libasound2-dev \
+            libpulse-dev \
+            libudev-dev \
+            libdbus-1-dev \
+            libdrm-dev \
+            libgbm-dev \
+            libegl1-mesa-dev \
+            libgl1-mesa-dev \
+            libgtk-3-dev \
+            libssl-dev \
+            zlib1g-dev \
+            libbz2-dev \
+            liblzma-dev \
+            libzstd-dev \
+            libxml2-dev \
+            gcc-13 \
+            g++-13 \
+            libstdc++-13-dev 
+
+      - name: Install LLVM 19.1.5
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -L \
+            https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.5/LLVM-19.1.5-Linux-X64.tar.xz \
+            -o llvm.tar.xz
+
+          mkdir -p "$RUNNER_TEMP/llvm"
+          tar -xf llvm.tar.xz \
+            --strip-components=1 \
+            -C "$RUNNER_TEMP/llvm"
+
+          echo "$RUNNER_TEMP/llvm/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch and prepare ReXGlue SDK
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/deps"
+
+
+          # Clone sans récupérer les sous-modules
+          git clone \
+            --no-recurse-submodules \
+            https://github.com/rexglue/rexglue-sdk.git \
+            "$RUNNER_TEMP/deps/rexglue-sdk"
+
+          cd "$RUNNER_TEMP/deps/rexglue-sdk"
+
+          # Sélectionner la révision exacte avant les sous-modules
+          git checkout --detach f5337cd
+
+          # Initialiser uniquement les sous-modules attendus par cette révision
+          git submodule sync --recursive
+          git submodule update --init --recursive
+
+          # Appliquer le patch Linux
+          git apply "$GITHUB_WORKSPACE/rexglue-sdk-gtav-linux.patch"
+
+          # Préparer les fichiers nécessaires au packaging
+          mkdir -p "$GITHUB_WORKSPACE/rexglue-sdk"
+
+          cp LICENSE "$GITHUB_WORKSPACE/rexglue-sdk/LICENSE"
+          cp -a thirdparty "$GITHUB_WORKSPACE/rexglue-sdk/"
+
+      - name: Build and install ReXGlue
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd "$RUNNER_TEMP/deps/rexglue-sdk"
+
+          echo "=== Compiler ==="
+          "$RUNNER_TEMP/llvm/bin/clang++" --version
+
+          echo "=== Tracy: $ENABLE_TRACY ==="
+
+          cmake --preset linux-amd64 \
+            -DCMAKE_C_COMPILER="$RUNNER_TEMP/llvm/bin/clang" \
+            -DCMAKE_CXX_COMPILER="$RUNNER_TEMP/llvm/bin/clang++" \
+            -DREXGLUE_GCC_INSTALL_DIR=/usr/lib/gcc/x86_64-linux-gnu/13 \
+            -DREXGLUE_ENABLE_TRACY="$ENABLE_TRACY" \
+            -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/rexglue-sdk/out/install/linux-amd64"
+
+          cmake --build out/build/linux-amd64 --parallel 2
+
+          cmake --install out/build/linux-amd64
+
+      - name: Fetch and prepare XenosRecomp
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          XENOS_DIR="$RUNNER_TEMP/deps/XenosRecomp"
+
+          mkdir -p "$RUNNER_TEMP/deps"
+          rm -rf "$XENOS_DIR"
+
+          git clone --no-recurse-submodules \
+            https://github.com/hedge-dev/XenosRecomp.git \
+            "$XENOS_DIR"
+
+          cd "$XENOS_DIR"
+          git checkout --detach 990d03b
+
+          git submodule sync --recursive
+          git submodule update --init --recursive
+
+          git apply "$GITHUB_WORKSPACE/xenosrecomp-gtav.patch"
+
+          mkdir -p "$GITHUB_WORKSPACE/thirdparty"
+          rm -rf "$GITHUB_WORKSPACE/thirdparty/XenosRecomp"
+
+          cp -a "$XENOS_DIR" \
+            "$GITHUB_WORKSPACE/thirdparty/XenosRecomp"
+
+      - name: Fetch and prepare Plume
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PLUME_DIR="$RUNNER_TEMP/deps/plume"
+
+          mkdir -p "$RUNNER_TEMP/deps"
+          rm -rf "$PLUME_DIR"
+
+          git clone --no-recurse-submodules \
+            https://github.com/renderbag/plume.git \
+            "$PLUME_DIR"
+
+          cd "$PLUME_DIR"
+          git checkout --detach 0ce184b
+
+          git submodule sync --recursive
+          git submodule update --init --recursive
+
+          git apply "$GITHUB_WORKSPACE/plume-gtav.patch"
+
+          mkdir -p "$GITHUB_WORKSPACE/thirdparty"
+          rm -rf "$GITHUB_WORKSPACE/thirdparty/plume"
+
+          cp -a "$PLUME_DIR" \
+            "$GITHUB_WORKSPACE/thirdparty/plume"
+
+          test -f "$GITHUB_WORKSPACE/thirdparty/plume/CMakeLists.txt"
+
+          echo "Plume correctement installé."
+
+      - name: Build XenosRecomp
+        run: |
+          cmake -S thirdparty/XenosRecomp \
+            -B build/xenosrecomp \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++
+
+          cmake --build build/xenosrecomp \
+            --target XenosRecomp \
+            --parallel 2
+
+      - name: Build GTA V runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "=== Vérification des dépendances ==="
+
+          test -f thirdparty/plume/CMakeLists.txt
+          test -f thirdparty/XenosRecomp/CMakeLists.txt
+
+          test -d rexglue-sdk/out/install/linux-amd64
+
+          echo "Plume : OK"
+          echo "XenosRecomp : OK"
+          echo "ReXGlue : OK"
+
+          echo "=== Configuration GTA V ==="
+
+          cmake -S gtav -B build-dll -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER="$RUNNER_TEMP/llvm/bin/clang" \
+            -DCMAKE_CXX_COMPILER="$RUNNER_TEMP/llvm/bin/clang++" \
+            -DCMAKE_LINKER="$RUNNER_TEMP/llvm/bin/ld.lld" \
+            -DGTAV_GAME_DLL=ON \
+            -Drexglue_DIR="$GITHUB_WORKSPACE/rexglue-sdk/out/install/linux-amd64/lib/cmake/rexglue" \
+            -DSDL3_DIR="$GITHUB_WORKSPACE/rexglue-sdk/out/install/linux-amd64/lib/cmake/SDL3"
+
+          echo "=== Compilation GTA V ==="
+
+          cmake --build build-dll --parallel 2
+
+      - name: Build launcher
+        run: |
+          cmake -S loader -B build-launcher -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_COMPILER=clang++
+
+          cmake --build build-launcher --parallel 2
+
+      - name: Package Linux release
+        run: |
+          python3 tools/release/make_release_linux.py \
+            release-linux \
+            --llvm "$RUNNER_TEMP/llvm" \
+            --expected tools/release/expected.txt \
+            --licenses licenses \
+            --tar
+
+      - name: Check release files
+        run: |
+          test -f release-linux.tar.gz
+          test -x release-linux/gtav_launcher
+          test -x release-linux/gtav_fast
+
+          file release-linux/gtav_launcher
+          file release-linux/gtav_fast
+
+          ldd release-linux/gtav_launcher
+          ldd release-linux/gtav_fast
+          
+          echo "=== Dépendances du runtime ==="
+          ldd release-linux/gtav_fast
+
+          if [[ "$ENABLE_TRACY" == "ON" ]]; then
+            echo "=== Vérification de Tracy ==="
+            ldd release-linux/gtav_fast | grep -i tracy || true
+          fi
+
+      - name: Upload Linux release
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtav-recomp-linux-x64
+          path: release-linux.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
