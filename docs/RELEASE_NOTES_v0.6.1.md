@@ -1,0 +1,108 @@
+**GTA V on Windows, Linux and Mac, plus iPhone and Android, from your own Xbox 360 copy: 0.6.1.**
+
+0.6.1 replaces 0.6.0. That release came out for Linux and Android, and was pulled because its
+Android app couldn't translate shaders: the screen stayed black. 0.6.1 has everything 0.6.0 had,
+fixes that, and comes for every platform.
+
+| your device | download (below, under *Assets*) |
+|---|---|
+| Windows 10/11 x64 | `gtav-recomp-windows-x64.zip` |
+| Linux x64 (glibc 2.35 and GLIBCXX 3.4.32, e.g. Ubuntu 24.04) | `gtav-recomp-linux-x64.tar.gz` |
+| Mac with Apple silicon (macOS 15+) | `gtav-recomp-macos-arm64.zip` |
+| iPhone | built on your computer: *Build for iPhone* in the launcher (see 0.5.0's notes) |
+| Android phone | `GTAV.apk` (also in the `android/` folder of every computer package) |
+
+> **No game is included.** No Rockstar Games or Microsoft code, data or shaders are in these
+> downloads. You bring your own Xbox 360 discs and title update, and everything made from them is
+> made on your own computer or phone.
+
+> [!WARNING]
+> **What you build is for your devices only. Never share it.** Everything made from your discs is
+> Rockstar Games' copyrighted work. The GPL covers only this project's code; follow the
+> [rules for forks and downstream releases](https://github.com/andrewnakas/gtav-recomp#keeping-it-clean-rules-for-forks-and-downstream-releases).
+
+---
+
+## Install and update
+
+New installs are the same as 0.5.0 (see its
+[release notes](https://github.com/andrewnakas/gtav-recomp/releases/tag/v0.5.0)).
+
+- **Windows / Linux, updating:** unzip or unpack 0.6.1 over your old folder. The first start
+  notices the new version and builds the game code again from the game files already installed
+  (a few minutes, no discs needed), then translates the game's shaders again (the first minutes
+  of play are slower). Your saves stay. (Updating that way to 0.5.0 failed with *Entry Point Not
+  Found*, #96; 0.6.1 handles it.)
+- **Mac:** replace GTAV.app with the new one.
+- **Android:** install `GTAV.apk` over the old app and open it: it says the app was updated, press
+  **Install**. The game files stay; the game is built again on the phone (about 10 minutes, keep
+  it plugged in), then the shaders are translated again on the first start.
+
+## New in 0.6.1
+
+- **Android: shaders translate again (#92).** 0.6.0's shader translator couldn't start on phones,
+  so every shader failed and the screen stayed black.
+- **Android: no more flat gray squares (#94):** poles, people and sand drawn as gray 16x16 tiles.
+  0.6.0 had turned off a renderer path that phones need; it is on again there.
+- **Android: Galaxy S22 / One UI link failure, "Pointer tag was truncated" (#48).** The build
+  tools the app starts now run without Android's heap pointer tagging.
+- **Android: phones with a CPU too old for this build** (Snapdragon 685 and other ARMv8.0 chips,
+  #38, #104) now get a clear message on the setup screen instead of a crash during setup.
+- **Android: all of the phone's fast CPU cores are used** on chips with fewer small cores (3+4+1
+  and 2+5+1 layouts, e.g. Retroid Pocket, Snapdragon 8 Gen 3): ~20 -> 30 fps in the city on a
+  Retroid Pocket G2 (#88, thanks @Koni2024).
+- **Phones: x1.75 and x2 anti-aliasing** in the settings menu for fast phones (#106, thanks
+  @link2hearth).
+- **Water: swimmers, jet skis and boats float on the drawn surface** instead of ~1 m under it
+  (#105, found and fixed by @link2hearth).
+- **Windows: mouse look works (#93, #89).** Mouse buttons worked but moving the mouse did not
+  turn the camera.
+- **Windows / Linux: updating over an older folder** rebuilds the game code by itself (#96, above).
+- **Linux / Steam Deck: the game window no longer freezes with "not responding"** and no keyboard
+  or controller input (#84): the game no longer draws to the runtime's hidden window.
+
+## From 0.6.0 (now on every platform)
+
+- **Sunlight and sun shadows (#62):** outdoors had only ambient light and nothing cast a shadow;
+  falling rain was missing for the same reason. (#75, #80, thanks @akash-mondal and
+  @sgt-sahil1967)
+- **Blue band between the sea and the sky at the horizon (#26).** (#76, thanks @akash-mondal)
+- **Mission Failed stuck above 30 fps:** the game timer keeps real time at any frame rate. (#85,
+  thanks @pm-rxtech)
+- **Map exploration lost after restarting the game (#52).** (#54, thanks @Magg27)
+- **Garbled character portraits** in the pause menu and on the phone (#23, #24, #112). (#53,
+  thanks @Magg27)
+- **Android, Mali GPUs (#59):** the app no longer refuses them. Not tested on a Mali phone yet:
+  please report.
+- **iPhone / Android: FPS counter** inside the safe area and larger (#41).
+- **Windows launcher on high-DPI screens (#40).**
+- macOS: Control+Command releases the mouse (#86); wired Xbox One / Series pads (#87); the picture
+  no longer pulses between two exposures. Phones: anti-aliasing setting (#78), fewer pipeline
+  stutters on Apple (#77). Thanks @pm-rxtech and @akash-mondal.
+
+## Known issues
+
+- Intel UHD 620 laptops: the picture can stay on the Ludendorff text while the game runs (#111).
+  Please add an F10 screenshot and your driver version there.
+- Steam Deck: occasional crashes in the prologue (#84).
+- Adreno 840 with the 07/30/26 driver: the GPU refuses to start (#110), a driver regression.
+- Above 30 fps vehicles handle faster than on the Xbox (#12); *30 fps in vehicles* restores it.
+- TV and video game sound too loud and not fading with distance (#50, #95).
+- The open issues on GitHub list the rest. Logs are in `data/logs`; please attach them to an issue.
+
+## Source and checks
+
+- Built from branch `max-perf` at the tag `v0.6.1`. Linux in the Ubuntu 22.04 container (GLIBC 2.35
+  / GLIBCXX 3.4.32). Complete corresponding source: `gtav-recomp-src-v0.6.1.tar.xz` (this project,
+  the ReXGlue SDK with every submodule, XenosRecomp and plume at the commits the binaries were built
+  from; our changes are the `*.patch` files).
+- Checked on Linux (RTX 4050): fresh install from the discs, updates over 0.6.0 (the game code
+  rebuilt without the discs), new game to the prologue, taint scans of the package and the APK
+  (0 failing). On a Galaxy S23 FE: 0.6.1 installed over 0.5.0, the game rebuilt on the phone,
+  played on an existing save, the gray tiles gone.
+
+| file | SHA-256 |
+|---|---|
+| `gtav-recomp-linux-x64.tar.gz` | `bd5d7471640a762389f8853d6ccec69ba374916037c43248df71235cfefadb0c` |
+| `GTAV.apk` | `98fa75c8191500675dfba922f1f0b3e098d987b4ac60e3764b22e52db0cfdbfc` |
+| `gtav-recomp-src-v0.6.1.tar.xz` | `0b049be6805f574e35942bc95a483b9e511cd7871a6cd04d214cb156aeeb94ee` |
