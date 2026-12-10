@@ -285,10 +285,19 @@ REXCVAR_DEFINE_BOOL(gtav_native_resolve_discard, true, "GTAV",
                     "Native renderer: resolve copies over a whole destination do not load its old contents");
 REXCVAR_DEFINE_BOOL(gtav_native_defer_clears, true, "GTAV",
                     "Native renderer: apply resolve clears in the target's next render pass instead of a pass of their own");
-// Off by default (PR #75): the in-pass resolves left the luminance chain behind the exposure with
-// wrong values on most frames (average luminance 0.03-0.11 pulsing in a 9-frame cycle, against a
-// steady 0.30 with copies): the picture was ~2.7x too bright and flashed ~3 times a second (macOS).
-REXCVAR_DEFINE_BOOL(gtav_native_fetch_resolves, false, "GTAV",
+// Off by default on Apple (PR #75): the in-pass resolves left the luminance chain behind the
+// exposure with wrong values on most frames (average luminance 0.03-0.11 pulsing in a 9-frame
+// cycle, against a steady 0.30 with copies): the picture was ~2.7x too bright and flashed ~3 times
+// a second (macOS). On by default on Android, as in 0.5.0: with the resolve copies instead, Adreno
+// drew whole 16x16 lighting tiles flat gray (the sky-tile test read the wrong depth: poles and
+// people in front of the sky, sand, #94); the exposure stays steady there with them on. Desktop
+// GPUs never take the in-pass path.
+#ifdef __ANDROID__
+#define GTAV_FETCH_RESOLVES_DEFAULT true
+#else
+#define GTAV_FETCH_RESOLVES_DEFAULT false
+#endif
+REXCVAR_DEFINE_BOOL(gtav_native_fetch_resolves, GTAV_FETCH_RESOLVES_DEFAULT, "GTAV",
                     "Native renderer: in-pass colour resolves when available (macOS; GTAV_NATIVE_FETCH_RESOLVE=0 at start: off)");
 REXCVAR_DEFINE_INT32(gtav_native_fetch_debug, 0, "GTAV",
                      "Diagnostic: in-pass resolves store 1 magenta, 2 source + red, 3 source with alpha 1, 4 a green clear");
