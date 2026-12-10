@@ -30,10 +30,15 @@ EOF
 cmake -S "$W/wrap" -B "$W/android" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-30 -DANDROID_STL=c++_static \
-  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
   -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -Wl,-z,max-page-size=16384"
 nice cmake --build "$W/android" -j"$JOBS" --target XenosRecomp
 mkdir -p "$W/out"
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" -o "$W/out/XenosRecomp" \
   "$W/android/XenosRecomp/XenosRecomp"
+# The APK carries no libfmt.so: a shared fmt left XenosRecomp unable to start on the phone, so
+# every shader failed and 0.6.0 showed a black screen. Only the libraries the APK has are allowed.
+bad=$("$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "$W/out/XenosRecomp" |
+      sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | grep -vx 'libdxcompiler.so\|libc.so\|libm.so\|libdl.so' || true)
+[ -z "$bad" ] || { echo "XenosRecomp needs libraries the APK does not have: $bad"; exit 1; }
 ls -la "$W/out"
