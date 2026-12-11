@@ -733,8 +733,9 @@ class Renderer {
 #endif
 
   bool Init() {
-#ifdef __ANDROID__
-    // Plume reports its Vulkan failures on stderr, which Android discards.
+#if defined(__ANDROID__) || defined(_WIN32)
+    // Plume reports its Vulkan failures on stderr, which Android discards and which goes nowhere
+    // for a Windows program started by the launcher (#111: a failed submit or present was invisible).
     std::freopen((ExeDir() / "logs" / "stderr.txt").string().c_str(), "w", stderr);
     std::setvbuf(stderr, nullptr, _IONBF, 0);
 #endif
@@ -1400,7 +1401,17 @@ class Renderer {
       return;
     }
 #endif
-    if (swapchain_->needsResize()) {
+    // A swap chain the driver called out of date (acquire or present failed) is rebuilt too, not
+    // only one whose window changed size: some drivers report it with the size unchanged (Intel
+    // UHD 620 on Windows, #111), and nothing was presented again: the picture froze while the game
+    // ran on.
+    const bool stale = swap_stale_.exchange(false);
+    if (stale && swap_stale_logs_ < 20) {
+      swap_stale_logs_++;
+      REXLOG_INFO("[native] swap chain out of date ({} failed at guest frame {}): rebuilding it", swap_stale_what_.load(),
+                  frame.index);
+    }
+    if (stale || swapchain_->needsResize()) {
       RetireAll();  // also drains the submit thread
       if (!swapchain_->resize()) {
         framebuffers_.clear();
@@ -1602,6 +1613,11 @@ class Renderer {
     }
 #ifdef __ANDROID__
     if (!acquired) surface_lost_ = true;  // (VK_ERROR_SURFACE_LOST_KHR): SurfaceReady rebuilds it
+#else
+    if (!acquired) {
+      swap_stale_what_ = "acquire";
+      swap_stale_ = true;
+    }
 #endif
     if (!acquired) {
       list_->end();
@@ -1724,7 +1740,15 @@ class Renderer {
       const plume::RenderCommandList* l = lists;
       queue_cmd_->executeCommandLists(&l, 1, &w, 1, &sg, 1, fence);
       std::lock_guard lock(present_mutex_);
-      swapchain_->present(image, &sg, 1);
+      const bool presented = swapchain_->present(image, &sg, 1);
+#if !defined(__APPLE__) && !defined(__ANDROID__)  // (those have their own paths: resize, SurfaceReady)
+      if (!presented) {
+        swap_stale_what_ = "present";
+        swap_stale_ = true;
+      }
+#else
+      (void)presented;
+#endif
     });
     auto submit_end = std::chrono::steady_clock::now();
     auto present_end = submit_end;
@@ -2091,6 +2115,9 @@ class Renderer {
   std::atomic<bool> started_{false}, failed_{false};
   std::atomic<uint64_t> last_noted_{0}, render_frame_{0};
   std::atomic<int> render_state_{0};
+  std::atomic<bool> swap_stale_{false};  // acquire/present failed: rebuild the swap chain (#111)
+  std::atomic<const char*> swap_stale_what_{""};
+  uint32_t swap_stale_logs_ = 0;
   std::mutex swap_mutex_, recorded_mutex_;
   std::condition_variable recorded_cv_;
   std::deque<uint64_t> guest_swaps_;
