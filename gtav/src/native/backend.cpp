@@ -2977,7 +2977,10 @@ struct Backend::Impl {
       desc.width = desc.height = desc.depth = 1;
       desc.mipLevels = 1;
       desc.arraySize = i == 2 ? 6 : 1;
-      desc.format = RenderFormat::R8_UNORM;
+      // RGBA8, not R8: the Retroid Pocket 5's Adreno 650 driver (09/27/23, Vulkan 1.1) fails to map
+      // an R8 image in gralloc ("No map for format: 0x38") right here, and the record thread crashed
+      // moments later (#123). The views read zero whatever the format.
+      desc.format = RenderFormat::R8G8B8A8_UNORM;
       desc.dimension = i == 1 ? RenderTextureDimension::TEXTURE_3D : RenderTextureDimension::TEXTURE_2D;
       if (i == 2) desc.flags = RenderTextureFlag::CUBE;
       RenderTextureViewDesc view;
