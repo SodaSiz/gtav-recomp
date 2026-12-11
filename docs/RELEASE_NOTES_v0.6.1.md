@@ -58,6 +58,15 @@ New installs are the same as 0.5.0 (see its
 - **Windows: mouse look works (#93, #89).** Mouse buttons worked but moving the mouse did not
   turn the camera.
 - **Windows / Linux: updating over an older folder** rebuilds the game code by itself (#96, above).
+- **Picture frozen while the game runs on (#111, maybe #67, #69):** when the graphics driver
+  reported the window's swap chain as out of date with the window size unchanged (Intel UHD 620 on
+  Windows), nothing was shown again. It is rebuilt now. Untested on those GPUs: please report.
+  On Windows the renderer's Vulkan errors now go to `logs\stderr.txt` next to `gtav_fast.exe`.
+- **Android: possible fix for a crash at start on older Adreno drivers** (Retroid Pocket 5,
+  Adreno 650 with Vulkan 1.1, #123): the renderer's placeholder textures use a more common
+  format. Untested on that device.
+- **Slow CPUs (fewer than 6 threads):** a warning was written to the log thousands of times a
+  minute; now once (#98, #111).
 - **Linux / Steam Deck: the game window no longer freezes with "not responding"** and no keyboard
   or controller input (#84): the game no longer draws to the runtime's hidden window.
 
@@ -82,8 +91,12 @@ New installs are the same as 0.5.0 (see its
 
 ## Known issues
 
-- Intel UHD 620 laptops: the picture can stay on the Ludendorff text while the game runs (#111).
-  Please add an F10 screenshot and your driver version there.
+- Android: the game build on the phone can stop with *Linking failed* and no other detail (seen
+  once on a Galaxy S23 FE; the next try worked). Press **Install** again; only the
+  build is redone.
+- Intel UHD 620 laptops: the picture could stay on the Ludendorff text while the game ran (#111).
+  0.6.1 has a likely fix (above); if it still happens, please attach `data\logs\gtav.log` and
+  `logs\stderr.txt` there.
 - Steam Deck: occasional crashes in the prologue (#84).
 - Adreno 840 with the 07/30/26 driver: the GPU refuses to start (#110), a driver regression.
 - Above 30 fps vehicles handle faster than on the Xbox (#12); *30 fps in vehicles* restores it.
@@ -103,6 +116,6 @@ New installs are the same as 0.5.0 (see its
 
 | file | SHA-256 |
 |---|---|
-| `gtav-recomp-linux-x64.tar.gz` | `bd5d7471640a762389f8853d6ccec69ba374916037c43248df71235cfefadb0c` |
-| `GTAV.apk` | `98fa75c8191500675dfba922f1f0b3e098d987b4ac60e3764b22e52db0cfdbfc` |
-| `gtav-recomp-src-v0.6.1.tar.xz` | `0b049be6805f574e35942bc95a483b9e511cd7871a6cd04d214cb156aeeb94ee` |
+| `gtav-recomp-linux-x64.tar.gz` | `b62483f1b735ae3520cb1fe0bdb054df29f2746ae5b4fc20f292a2e33d4c7b4d` |
+| `GTAV.apk` | `a3328f0d15308ed048cc4b0461b02a7777e723ec44cf3d622052770e833012f4` |
+| `gtav-recomp-src-v0.6.1.tar.xz` | `3dc6ee9d27fd95b61cc9125f92958b9e113b3d31db803ca48f83ba227da11acd` |

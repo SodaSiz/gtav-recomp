@@ -1,6 +1,6 @@
 # v0.6.1 build sheet (release candidate)
 
-Replaces v0.6.0-linux (drafted again: its APK could not translate shaders). Code at tag `v0.6.1`
+Replaces v0.6.0-linux (drafted again: its APK could not translate shaders). Code at tag `v0.6.1` (eb6587d)
 on `max-perf` (Android 0.6.1, versionCode 7). Built here: Linux package, APK, source archive.
 To build on the owner's machines: Windows zip, Mac zip / iPhone shell (shared fixes are in the
 same tag; the Windows launcher cross-compiles with clang-cl, ~/winsdk).
@@ -18,12 +18,15 @@ same tag; the Windows launcher cross-compiles with clang-cl, ~/winsdk).
 | Android heap tagging off in the build tools (#48) | 79f2557 | S23 FE on-phone build OK (not an S22) |
 | Android CPU check (#38, #104) | 3f927f0 | S23 FE passes; no ARMv8.0 phone here |
 | Android little cores from clocks (#88) | ee575a3 | already on origin/max-perf |
-| Android in-pass resolves on by default (#94) | (at tag) | S23 FE, same save: gray tiles with them off, none with them on and with the final APK's default; exposure steady |
+| Swap chain rebuilt when acquire/present fails; Windows stderr.txt (#111) | 6d75488 | Linux: acquire failed ~11x in 5 min with a hidden window, rebuilt, renders; **not run on Intel UHD / Windows** |
+| Null textures RGBA8 (#123) | 400bffb | Linux renders; S23 FE (final APK); **not on an Adreno 650** |
+| SDK: too-few-cores warning once (#98, #111) | eb6587d | compiled; branch not reachable on this 20-thread laptop |
+| Android in-pass resolves on by default (#94) | 6ef91c7 | S23 FE, same save: gray tiles with them off, none with them on and with the final APK's default; exposure steady |
 
 ## Linux package
 
-`gtav-recomp-linux-x64.tar.gz` 212,922,879 bytes, SHA-256
-`bd5d7471640a762389f8853d6ccec69ba374916037c43248df71235cfefadb0c`; 811 files, 623 MB unpacked.
+`gtav-recomp-linux-x64.tar.gz` 212,923,984 bytes, SHA-256
+`b62483f1b735ae3520cb1fe0bdb054df29f2746ae5b4fc20f292a2e33d4c7b4d`; 811 files, 623 MB unpacked.
 Compat container (`tools/release/compat/build.sh`, build id `v0.6.1`), packaged with
 `--compat --llvm build/llvm-19.1.5-rel --licenses dist/v0.5.0/licenses --ios dist/v0.5.0/ios
 --android dist/v0.6.1/android --tar`. `ios/` is still the 0.5.0 iPhone shell (the Mac builds the
@@ -31,14 +34,14 @@ Compat container (`tools/release/compat/build.sh`, build id `v0.6.1`), packaged 
 
 ## APK
 
-`GTAV.apk` 180,753,829 bytes, SHA-256
-`98fa75c8191500675dfba922f1f0b3e098d987b4ac60e3764b22e52db0cfdbfc`, versionCode 7 / 0.6.1
+`GTAV.apk` 180,770,213 bytes, SHA-256
+`a3328f0d15308ed048cc4b0461b02a7777e723ec44cf3d622052770e833012f4`, versionCode 7 / 0.6.1
 (`build/android-dll` at the tag, `make_shell.sh`).
 
 ## Source
 
-`gtav-recomp-src-v0.6.1.tar.xz` 134,313,252 bytes, SHA-256
-`0b049be6805f574e35942bc95a483b9e511cd7871a6cd04d214cb156aeeb94ee`
+`gtav-recomp-src-v0.6.1.tar.xz` 134,323,052 bytes, SHA-256
+`3dc6ee9d27fd95b61cc9125f92958b9e113b3d31db803ca48f83ba227da11acd`
 (`make_source_archive.sh ... v0.6.1 rexglue-sdk thirdparty/XenosRecomp thirdparty/plume`).
 
 ## Checks
@@ -60,6 +63,12 @@ Compat container (`tools/release/compat/build.sh`, build id `v0.6.1`), packaged 
   package and unpacked APK (741 files with kit.zip): **PASS, 0 failing**, the same short runs as
   0.6.0 (rexglue 112 B, librexruntime 72 B, gtav_fast / libgtav_fast 32 B, clang++ 24 B,
   gprlr_inline.h 16 B).
+- **Rebuilt at eb6587d** (swap chain rebuild, RGBA8 null textures, core warning once): phone
+  game rebuilt again (first link attempt crashed in lld with no message, the retry linked; one
+  earlier intermittent lld crash on this phone in November), beach at 48 fps, 0 shader failures,
+  no gray tiles; Linux runs with the fixes (above); final package and APK taint scans PASS, 0
+  failing; package needs GLIBC 2.35 at most. (A host SDK build had overwritten the shared
+  `rexglue-sdk/out/linux-amd64/Release` outputs; the compat build was redone from clean outputs.)
 - **Performance:** no change on desktop hot paths (the mouse claim runs every 50 ms on Windows
   only; the writeback adds one format case). Phones run in-pass resolves again, as 0.5.0 did.
 
