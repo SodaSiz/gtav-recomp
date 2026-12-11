@@ -65,6 +65,9 @@ if [ "${RELEASE:-0}" = 1 ]; then
   cp "$TC_DXC/libdxcompiler.so" $L/libdxcompiler.so
   cp "$TC_XR/XenosRecomp" $L/libxenosrecomp_exe.so
   cp "$ROOT/rexglue-sdk/out/install/android-arm64/bin/rexglue" $L/librexglue_exe.so
+  # Preloaded into those tools: heap pointer tagging off (#48, tools/android/notag.c).
+  "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang" \
+    -O2 -shared -fPIC -o $L/libgtav_notag.so "$ROOT/tools/android/notag.c"
 fi
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug stage/lib/arm64-v8a/*.so
 cp base.apk unaligned.apk

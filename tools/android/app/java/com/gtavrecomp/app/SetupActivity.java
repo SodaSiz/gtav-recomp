@@ -87,7 +87,7 @@ public class SetupActivity extends Activity {
         // "Run setup again" (long-press the app icon) opens this screen even when the game is
         // installed: to install from other discs or build the game again.
         boolean again = getIntent() != null && getIntent().getBooleanExtra(EXTRA_SETUP, false);
-        if (!again && gameCurrent() == null && nativeIsDataInstalled(home().getAbsolutePath())) {
+        if (!again && cpuProblem() == null && gameCurrent() == null && nativeIsDataInstalled(home().getAbsolutePath())) {
             startGame();
             return;
         }
@@ -253,7 +253,41 @@ public class SetupActivity extends Activity {
         return t;
     }
 
+    /**
+     * null when this phone's CPU runs the game, else why not. The game (and the libraries in this
+     * APK) are built for ARMv8.2 with LSE atomics, RCpc and dot product (Snapdragon 845 or newer):
+     * on older cores (Snapdragon 685: Cortex-A73/A53, ARMv8.0) the game stopped at its first such
+     * instruction with SIGILL while starting (#38).
+     */
+    static String cpuProblem() {
+        boolean any = false;
+        java.util.Set<String> missing = new java.util.TreeSet<>();
+        try (BufferedReader r = new BufferedReader(new FileReader("/proc/cpuinfo"))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (!line.startsWith("Features")) continue;
+                any = true;
+                java.util.Set<String> have = new java.util.HashSet<>(
+                    java.util.Arrays.asList(line.substring(line.indexOf(':') + 1).trim().split("\\s+")));
+                for (String f : new String[] {"atomics", "lrcpc", "asimddp"})
+                    if (!have.contains(f)) missing.add(f);
+            }
+        } catch (Exception e) {
+            return null;  // cannot tell: let it try
+        }
+        if (!any || missing.isEmpty()) return null;
+        return "This phone's processor is too old for the game: it needs ARMv8.2 cores (Snapdragon 845 or "
+            + "newer) and lacks " + String.join(", ", missing) + ". The game cannot run on this phone.";
+    }
+
     private void refresh() {
+        String cpu = cpuProblem();
+        if (cpu != null) {
+            status.setText(cpu);
+            install.setEnabled(false);
+            for (int i = 1; i < 4; i++) pickButtons[i].setEnabled(false);
+            return;
+        }
         String game = gameCurrent();
         boolean data = nativeIsDataInstalled(home().getAbsolutePath());
         for (int i = 1; i < 4; i++) {
