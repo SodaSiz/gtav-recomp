@@ -5287,7 +5287,7 @@ index db830e4..f053f2a 100644
    bool success = semaphore_->Release(release_count, &previous_count);
    if (out_previous_count) {
 diff --git a/src/system/xthread.cpp b/src/system/xthread.cpp
-index 77bce25..9da5c3f 100644
+index 77bce25..1382395 100644
 --- a/src/system/xthread.cpp
 +++ b/src/system/xthread.cpp
 @@ -37,6 +37,41 @@
@@ -5411,15 +5411,23 @@ index 77bce25..9da5c3f 100644
  }
  
  void XThread::SetAffinity(uint32_t affinity) {
-@@ -901,6 +967,7 @@ void XThread::SetActiveCpu(uint8_t cpu_index) {
+@@ -899,8 +965,14 @@ void XThread::SetActiveCpu(uint8_t cpu_index) {
+       thread_->set_affinity_mask(uint64_t(1) << cpu_index);
+     }
    } else {
-     REXSYS_WARN("Too few processor cores - scheduling will be wonky");
+-    REXSYS_WARN("Too few processor cores - scheduling will be wonky");
++    // Once: it was logged on every CPU switch (~40,000 lines in a minute on a 4-thread laptop,
++    // writing the log on the machines with the least CPU to spare; #111).
++    static std::atomic<bool> warned{false};
++    if (!warned.exchange(true))
++      REXSYS_WARN("Too few processor cores ({} logical processors, the Xbox 360 has 6) - scheduling will be wonky",
++                  rex::thread::logical_processor_count());
    }
 +  RefreshHostName(thread_.get(), thread_name_, handle(), cpu_index, priority_);
  }
  
  bool XThread::GetTLSValue(uint32_t slot, uint32_t* value_out) {
-@@ -1025,8 +1092,33 @@ X_STATUS XThread::Delay(uint32_t processor_mode, uint32_t alertable, uint64_t in
+@@ -1025,8 +1097,33 @@ X_STATUS XThread::Delay(uint32_t processor_mode, uint32_t alertable, uint64_t in
      }
    } else {
      if (timeout_ms == 0) {
