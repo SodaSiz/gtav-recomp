@@ -58,6 +58,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <cctype>
 #include <unordered_map>
 #include <unordered_set>
 #include <bit>
@@ -85,6 +86,9 @@ REXCVAR_DECLARE(bool, gtav_native_compile);
 REXCVAR_DECLARE(bool, gtav_native_flicker_catch);
 REXCVAR_DEFINE_BOOL(gtav_native_strict_dxt1_resolve, true, "GTAV",
                     "Reject incompatible resolved textures for DXT1 fetches");
+REXCVAR_DEFINE_BOOL(gtav_native_restamp_writebacks, true, "GTAV",
+                    "Small resolves copied back into guest memory are checked for CPU overwrites like the rest "
+                    "(#24, #89, #137: a headshot drawn on road decals after streaming reused its memory)");
 REXCVAR_DEFINE_BOOL(gtav_native_bc1_resolve, true, "GTAV",
                     "Character portraits (#23, #24): 16x16 RGBA16 resolves sampled as DXT1 are reinterpreted as BC1 blocks (desktop)");
 
@@ -364,6 +368,10 @@ REXCVAR_DEFINE_STRING(gtav_native_fetch_range, "", "GTAV",
                       "Diagnostic: in-pass resolves only for this frame's candidates lo:hi (ordinal, hi exclusive)");
 REXCVAR_DEFINE_INT32(gtav_native_storage_max_texels, 640 * 360, "GTAV",
                      "Native renderer: in-pass/compute resolves only into destinations up to this many texels");
+REXCVAR_DEFINE_BOOL(gtav_native_compute_resolves_adreno8, true, "GTAV",
+                    "Android, Adreno 8xx: colour resolves as compute dispatches even with "
+                    "gtav_native_compute_resolves off (#133: the render-pass resolves left every surface out of "
+                    "the sun pitch black on an Adreno 850; the S23 FE's Adreno 740 is right without it and ~4 fps faster)");
 REXCVAR_DEFINE_BOOL(gtav_native_compute_resolves, false, "GTAV",
                     "Tile GPUs (Metal): colour resolves as compute dispatches instead of a render pass each "
                     "(slower on the M1: storage usage on the resolve textures costs more than the passes it saves)");
@@ -2004,6 +2012,7 @@ struct Backend::Impl {
     uint32_t size = 0;
     uint64_t checked_frame = ~0ull;
     bool written_back = false;  // small resolves copied into guest memory (FrameComplete)
+    uint32_t pending_copies = 0;  // writebacks queued and not yet copied (restamped after each)
   };
   std::unordered_map<uint32_t, ResolveStamp> resolve_stamps;
   uint32_t stale_resolves_logged = 0;
@@ -2130,6 +2139,13 @@ struct Backend::Impl {
   std::vector<std::unique_ptr<RenderBuffer>> dead_buffers;
   std::vector<std::unique_ptr<RenderTextureView>> dead_views;
   std::vector<std::unique_ptr<RenderFramebuffer>> dead_framebuffers;
+  // Buffers whose frame completed, destroyed a few per frame (FrameComplete): the buffer budget
+  // releases ~13,000 at a time every few minutes, and destroying them in one go took 350-550 ms
+  // (about 33 us each on an M5), a visible freeze every time.
+  std::deque<std::unique_ptr<RenderBuffer>> buffer_graveyard;
+  // The same for textures, which the texture budget and a descriptor shortage also release in
+  // batches (~3,300 at once when descriptors run low: ~95 ms in one go).
+  std::deque<std::unique_ptr<RenderTexture>> texture_graveyard;
 
   void RetireFramebuffers() {
     for (auto& [k, fb] : framebuffers) dead_framebuffers.push_back(std::move(fb));
@@ -2660,12 +2676,8 @@ struct Backend::Impl {
   }
   RenderTarget* bound_depth = nullptr;
 
-  // Guest textures stay cached after the game streams them out, so a long drive filled the
-  // 32768-entry descriptor heap (and VRAM). At frame start, when under 10% of the heap is left,
-  // the least recently bound textures (unused for 10 s or more) are released down to 20% free;
-  // their descriptors and textures go through the per-frame deferred frees (in use by frames
-  // still on the GPU). The slot memo and fetch cache are reset per frame, so nothing still
-  // holds an evicted descriptor.
+  // Guest textures stay cached after the game streams them out. Reclaim idle textures before
+  // the descriptor heap fills, and retire them in batches after the owning frame's fence.
   uint32_t textures_evicted = 0;
   // Texture memory budget (--gtav_native_texture_budget_mb): the descriptor-based eviction below only
   // runs when the heap is nearly full, and the open world reached ~23,000 cached textures (several
@@ -2746,9 +2758,7 @@ struct Backend::Impl {
       CachedTexture& t = it->second;
       if (t.descriptor >= kFirstTextureDescriptor) pending_free_descriptors.push_back(t.descriptor);
       if (t.texture) freed_bytes += t.bytes;
-      if (t.view) dead_views.push_back(std::move(t.view));
-      if (t.texture) dead_textures.push_back(std::move(t.texture));
-      texture_bytes_total -= t.bytes;
+      RetireCachedTexture(t);
       textures.erase(it);
       released++;
     }
@@ -2759,36 +2769,54 @@ struct Backend::Impl {
                   freed_bytes / 1048576.0, textures.size(), (total - freed_bytes) / 1048576.0);
   }
   uint32_t budget_logs = 0, buffer_budget_logs = 0, low_memory_logs = 0, total_drift_logs = 0;
+  uint32_t descriptor_eviction_batches = 0;
+
+  void RetireCachedTexture(CachedTexture& texture) {
+    if (texture.view) dead_views.push_back(std::move(texture.view));
+    if (texture.texture) {
+      layouts.erase(texture.texture.get());
+      dead_textures.push_back(std::move(texture.texture));
+    }
+    texture_bytes_total -= texture.bytes;
+  }
 
   void EvictTextures() {
     EvictTexturesOverBudget();
-    auto available = [&] { return kTextureDescriptors - next_descriptor + uint32_t(free_descriptors.size()); };
-    if (available() >= kTextureDescriptors / 10) return;
+    constexpr uint32_t kReclaimThreshold = kTextureDescriptors / 4;
+    constexpr uint32_t kUrgentThreshold = kTextureDescriptors / 10;
+    constexpr uint32_t kEmergencyThreshold = 1024;
+    constexpr uint32_t kBatch = 128;
+    constexpr uint32_t kEmergencyBatch = 512;
+    const uint32_t available = kTextureDescriptors - next_descriptor + uint32_t(free_descriptors.size());
+    if (available >= kReclaimThreshold || (available >= kUrgentThreshold && frame % 8)) return;
+
+    uint32_t pending = uint32_t(pending_free_descriptors.size());
+    for (const auto& p : parked) pending += uint32_t(p.pending_free_descriptors.size());
+    if (available + pending >= kReclaimThreshold) return;
+
     constexpr uint64_t kMinIdleFrames = 600;
     std::vector<std::pair<uint64_t, uint64_t>> idle;  // used_frame, key
     for (const auto& [key, t] : textures)
-      if (frame - t.used_frame >= kMinIdleFrames && (t.texture || t.failed)) idle.emplace_back(t.used_frame, key);
-    std::sort(idle.begin(), idle.end());
-    uint32_t want = kTextureDescriptors / 5, freed = 0, released = 0;
-    for (const auto& [used, key] : idle) {
-      if (available() + freed >= want) break;
+      if (t.descriptor >= kFirstTextureDescriptor && frame - t.used_frame >= kMinIdleFrames)
+        idle.emplace_back(t.used_frame, key);
+    const uint32_t batch = available < kEmergencyThreshold ? kEmergencyBatch : kBatch;
+    const size_t count = std::min({idle.size(), size_t(batch), size_t(kReclaimThreshold - available - pending)});
+    if (!count) return;
+    std::partial_sort(idle.begin(), idle.begin() + count, idle.end());
+    for (size_t i = 0; i < count; ++i) {
+      const uint64_t key = idle[i].second;
       auto it = textures.find(key);
       CachedTexture& t = it->second;
-      if (t.descriptor >= kFirstTextureDescriptor) {
-        pending_free_descriptors.push_back(t.descriptor);
-        freed++;
-      }
-      if (t.view) dead_views.push_back(std::move(t.view));
-      if (t.texture) dead_textures.push_back(std::move(t.texture));
-      texture_bytes_total -= t.bytes;
+      pending_free_descriptors.push_back(t.descriptor);
+      RetireCachedTexture(t);
       textures.erase(it);
-      released++;
     }
-    if (released) texture_memo.fill({});
-    textures_evicted += released;
-    REXLOG_INFO("[native] texture cache: {} free descriptors left, released {} textures idle for {}+ frames "
-                "({} descriptors back after this frame; {} released so far, {} cached)",
-                available(), released, kMinIdleFrames, freed, textures_evicted, textures.size());
+    texture_memo.fill({});
+    textures_evicted += uint32_t(count);
+    if (++descriptor_eviction_batches <= 20 || descriptor_eviction_batches % 100 == 0)
+      REXLOG_INFO("[native] texture cache: {} free descriptors left, queued {} idle textures for retirement "
+                  "({} descriptors already pending; {} released so far, {} cached)",
+                  available, count, pending, textures_evicted, textures.size());
   }
 
   uint32_t AllocDescriptor() {
@@ -3058,7 +3086,21 @@ struct Backend::Impl {
       memory_pipeline = device->createComputePipeline(cp);
     }
     // Compute colour resolves (tile GPUs): see native_resolve_compute.comp and ComputeResolve.
-    if (tile_gpu && REXCVAR_GET(gtav_native_compute_resolves)) {
+    bool want_compute_resolves = REXCVAR_GET(gtav_native_compute_resolves);
+#ifdef __ANDROID__
+    {
+      // "Adreno (TM) 850": the 8xx generation (#133).
+      const std::string gpu = device->getDescription().name;
+      const size_t at = gpu.find("Adreno (TM) 8");
+      if (REXCVAR_GET(gtav_native_compute_resolves_adreno8) && at != std::string::npos &&
+          gpu.size() >= at + 15 && std::isdigit(uint8_t(gpu[at + 13])) && std::isdigit(uint8_t(gpu[at + 14])) &&
+          !want_compute_resolves) {
+        want_compute_resolves = true;
+        REXLOG_INFO("[native] {}: compute colour resolves (gtav_native_compute_resolves_adreno8)", gpu);
+      }
+    }
+#endif
+    if (tile_gpu && want_compute_resolves) {
       RenderDescriptorSetBuilder textures, dest;
       textures.begin();
       textures.addTexture(0, kTextureDescriptors);
@@ -6597,7 +6639,6 @@ struct Backend::Impl {
                               RenderBufferFlag::DEVICE_ADDRESSABLE));
       writeback_gpu = writeback_buffer->getDeviceAddress();
     }
-    resolve_stamps[address].written_back = true;
     if (defer_writebacks || (fetch_resolves && use_fetch_resolves)) {
       // Written at the end of the frame (FlushWritebacks) instead of a compute dispatch here: each
       // was a compute encoder between two render passes (~25 a frame, ~1.8 ms of GPU gaps on the
@@ -6626,6 +6667,9 @@ struct Backend::Impl {
     else
       WriteGuestLayout(list, r, g, writeback_buffer.get(), writeback_gpu + offset);
     writebacks.push_back({address, offset, g.size, map_r8});
+    auto& stamp = resolve_stamps[address];
+    stamp.written_back = true;  // not checked until the copy landed (FrameComplete restamps it)
+    stamp.pending_copies++;
   }
   struct PendingWriteback {
     ResolvedTexture* r;
@@ -6874,21 +6918,32 @@ struct Backend::Impl {
     // Shown with draws missing (no complete frame yet, or the repeat ran out): it is not kept as
     // the frame to repeat.
     if (lost) return nullptr;
-    if (!held || held_width != front.width || held_height != front.height || held_format != front.format) {
+    // The movie and the scene can resolve the same guest dimensions at different host scales.
+    // Match the physical extent before copying so both images cover the whole copy region.
+    const uint32_t width = Sz(front.width, front.scale), height = Sz(front.height, front.scale);
+    if (!held || held_width != width || held_height != height || held_format != front.format) {
+      auto texture = device->createTexture(RenderTextureDesc::Texture2D(width, height, 1, front.format));
+      auto view = texture ? texture->createTextureView(RenderTextureViewDesc::Texture2D(front.format)) : nullptr;
+      const uint32_t new_descriptor = view ? AllocDescriptor() : kOverflow;
+      if (new_descriptor < kFirstTextureDescriptor) {
+        held_valid = false;
+        return nullptr;
+      }
       if (held) {
         layouts.erase(held.get());
         dead_textures.push_back(std::move(held));
+        dead_views.push_back(std::move(held_view));
+        pending_free_descriptors.push_back(held_descriptor);
       }
-      held = device->createTexture(
-          RenderTextureDesc::Texture2D(Sz(front.width, front.scale), Sz(front.height, front.scale), 1, front.format));
-      held_view = held->createTextureView(RenderTextureViewDesc::Texture2D(front.format));
-      if (!held_descriptor) held_descriptor = AllocDescriptor();
+      held = std::move(texture);
+      held_view = std::move(view);
+      held_descriptor = new_descriptor;
       texture_set->setTexture(held_descriptor, held.get(), RenderTextureLayout::SHADER_READ, held_view.get());
-      held_width = front.width, held_height = front.height, held_format = front.format;
+      held_width = width, held_height = height, held_format = front.format;
     }
     Transition(list, front.texture.get(), RenderTextureLayout::COPY_SOURCE);
     Transition(list, held.get(), RenderTextureLayout::COPY_DEST);
-    RenderBox box(0, 0, int32_t(Sz(front.width, front.scale)), int32_t(Sz(front.height, front.scale)));
+    RenderBox box(0, 0, int32_t(width), int32_t(height));
     list->copyTextureRegion(RenderTextureCopyLocation::Subresource(held.get()),
                             RenderTextureCopyLocation::Subresource(front.texture.get()), 0, 0, 0, &box);
     Transition(list, held.get(), RenderTextureLayout::SHADER_READ);
@@ -7637,8 +7692,18 @@ void Backend::FrameComplete(uint32_t slot) {
   // Views and framebuffers reference their textures: release them first.
   p.dead_framebuffers.clear();
   p.dead_views.clear();
-  p.dead_textures.clear();
-  p.dead_buffers.clear();
+  {
+    // The frame that could read them is done: queue them and destroy a bounded number per frame
+    // (~1.5 ms each; more when a queue grows, so it always drains within a few hundred frames).
+    auto drain = [](auto& grave, auto& dead) {
+      for (auto& r : dead) grave.push_back(std::move(r));
+      dead.clear();
+      const size_t n = std::min(grave.size(), std::max<size_t>(48, grave.size() / 256));
+      for (size_t i = 0; i < n; i++) grave.pop_front();
+    };
+    drain(impl_->texture_graveyard, p.dead_textures);  // their views are already gone
+    drain(impl_->buffer_graveyard, p.dead_buffers);
+  }
   // Resolves the CPU may read (--gtav_native=on): into guest memory now that the GPU wrote them.
   if (!p.writebacks.empty()) {
     auto* mem = REX_KERNEL_MEMORY();
@@ -7676,6 +7741,20 @@ void Backend::FrameComplete(uint32_t slot) {
           std::memcpy(guest, data + w.offset, w.size);
         }
         write_watch::Touch(w.address, w.size);  // a physical-view write: no fault to see it
+        // The guest bytes are the resolve now: stamp them, so a later CPU overwrite (streaming
+        // reuses this memory for a texture) forgets the resolve. Written-back resolves were never
+        // checked again: a character headshot (128x128) kept being drawn on road decals and hair
+        // streamed into its memory later (#24, #89, #137).
+        if (REXCVAR_GET(gtav_native_restamp_writebacks)) {
+          auto st = impl_->resolve_stamps.find(w.address);
+          if (st != impl_->resolve_stamps.end() && st->second.pending_copies) {
+            // Only the bytes written here: the neighbours of a 1x1 resolve are the CPU's.
+            st->second.size = uint32_t(std::min<uint64_t>(st->second.size, w.size));
+            st->second.hash = Impl::SampleGuest(w.address, st->second.size);
+            st->second.checked_frame = impl_->frame;
+            st->second.written_back = --st->second.pending_copies > 0;
+          }
+        }
       }
     p.writeback_buffer->unmap();
     p.writebacks.clear();
